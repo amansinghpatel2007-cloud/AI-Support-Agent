@@ -37,6 +37,8 @@ CATALOG = {
     "urbankart travel bundle": ("UrbanKart Travel Bundle", 4299),
     "work from home pack": ("Work From Home Pack", 4199),
 }
+
+
 def extract_text(content) -> str:
     text = ""
     if isinstance(content, str):
@@ -49,8 +51,10 @@ def extract_text(content) -> str:
         text = str(content)
     return text.strip() or "Please share your **Order ID** (for example, `ORD106`) so I can check or cancel that order for you."
 
+
 def get_db_connection():
     return psycopg.connect(database_url, row_factory=dict_row, prepare_threshold=None)
+
 
 @st.cache_resource
 def get_retriever():
@@ -61,6 +65,7 @@ def get_retriever():
     embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
     vectorstore = FAISS.from_documents(chunks, embeddings)
     return vectorstore.as_retriever(search_kwargs={"k": 4})
+
 
 retriever = get_retriever()
 
@@ -163,6 +168,7 @@ def create_order(customer_name: str, product_name: str, quantity: int, delivery_
         f"- Expected Delivery: {expected_date}"
     )
 
+
 @tool
 def cancel_order(order_id: str) -> str:
     """Cancel an existing order in PostgreSQL by updating its status to 'Order Cancelled'."""
@@ -190,6 +196,8 @@ def cancel_order(order_id: str) -> str:
         conn.commit()
 
     return f"SUCCESS: Order {target} for {row['customer_name']} has been updated to 'Order Cancelled'."
+
+
 @tool
 def lookup_orders_by_name(customer_name: str) -> str:
     """Find all orders in PostgreSQL belonging to a customer's name when they don't know their Order ID."""
@@ -212,7 +220,8 @@ def lookup_orders_by_name(customer_name: str) -> str:
             f"Amount: {row['total_amount']} | Status: {row['order_status']} | City: {row['current_location']}"
         )
     return "\n".join(results)
-    
+
+
 tools = [lookup_order, lookup_orders_by_name, create_order, cancel_order]
 llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", temperature=0).bind_tools(tools)
 
@@ -257,5 +266,6 @@ if user_input:
 
     with st.chat_message("assistant"):
         with st.spinner("Processing..."):
-            docs = retriever.invoke(user_input)
-            context_text = "\n\n".join(d.page_content for d in docs)
+            try:
+                docs = retriever.invoke(user_input)
+                context_text = "\n\n".join(d.page_content for d in docs)
