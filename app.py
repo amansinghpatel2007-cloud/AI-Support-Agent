@@ -269,3 +269,55 @@ if user_input:
             try:
                 docs = retriever.invoke(user_input)
                 context_text = "\n\n".join(d.page_content for d in docs)
+
+                system_instruction = SystemMessage(
+                    content=(
+                        "You are Alex (एलेक्स), a helpful customer support assistant for UrbanKart India. "
+                        "If asked your name or who you are, introduce yourself as Alex.\n"
+                        "You have live PostgreSQL tools to look up orders, create new orders, and cancel orders.\n\n"
+                        "RULES FOR PLACING AN ORDER:\n"
+                        "1. Collect ALL 4 details: customer_name, product_name, quantity, delivery_city.\n"
+                        "2. If any are missing, politely ask for them before calling create_order.\n"
+                        "3. Once collected, call create_order and share the confirmed Order ID and summary.\n\n"
+                        "RULES FOR CANCELLING AN ORDER:\n"
+                        "- NEVER guess or cancel a random Order ID like ORD101 if the user hasn't given one.\n"
+                        "- If the customer gives their name instead of an Order ID (e.g., 'Cancel order for Rohan Sharma'), FIRST call lookup_orders_by_name to find their exact Order ID.\n"
+                        "- If only ONE active (non-cancelled, non-delivered) order is found for that name, confirm the Order ID and product details or cancel that exact Order ID. If multiple orders exist, list them and ask which Order ID they want to cancel.\n\n"
+                        "GENERAL RULES:\n"
+                        "- Use ONLY the catalog and policies below.\n"
+                        "- If unsure, direct to support@urbankart-demo.in or WhatsApp +91-98765-43210.\n\n"
+                        f"Store Context:\n{context_text}"
+                    )
+                )
+
+                conversation = [system_instruction]
+                for m in st.session_state.messages[1:]:
+                    if m["role"] == "user":
+                        conversation.append(HumanMessage(content=m["content"]))
+                    elif m["role"] == "assistant":
+                        conversation.append(AIMessage(content=m["content"]))
+
+                ai_msg = llm.invoke(conversation)
+                answer = ""
+
+                if ai_msg.tool_calls:
+                    conversation.append(ai_msg)
+                    tool_map = {t.name: t for t in tools}
+
+                    for tool_call in ai_msg.tool_calls:
+                        selected_tool = tool_map[tool_call["name"]]
+                        tool_output = selected_tool.invoke(tool_call["args"])
+                        conversation.append(
+                            ToolMessage(content=str(tool_output), tool_call_id=tool_call["id"])
+                        )
+
+                    final_response = llm.invoke(conversation)
+                    answer = extract_text(final_response.content)
+                else:
+                    answer = extract_text(ai_msg.content)
+
+                st.markdown(answer)
+                st.session_state.messages.append({"role": "assistant", "content": answer})
+
+            except Exception as e:
+                st.error(f"Error: {type(e).__name__}: {e}")
